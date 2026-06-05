@@ -27,10 +27,12 @@ def train_one_epoch(
     optimizer,
     device,
     scaler: torch.cuda.amp.GradScaler | None = None,
+    grad_clip: float = 0.1,   # DETR clips grad norm to 0.1; key for stable training
     log_every: int = 50,
 ) -> dict[str, float]:
     model.train()  # head -> train; backbone stays eval via its train() override
     running: dict[str, float] = {}
+    params = trainable_parameters(model)
 
     for step, (images, targets) in enumerate(loader):
         images = images.to(device)
@@ -44,10 +46,15 @@ def train_one_epoch(
 
         if scaler is not None:
             scaler.scale(total).backward()
+            if grad_clip:
+                scaler.unscale_(optimizer)   # unscale before clipping
+                torch.nn.utils.clip_grad_norm_(params, grad_clip)
             scaler.step(optimizer)
             scaler.update()
         else:
             total.backward()
+            if grad_clip:
+                torch.nn.utils.clip_grad_norm_(params, grad_clip)
             optimizer.step()
 
         for k, v in losses.items():

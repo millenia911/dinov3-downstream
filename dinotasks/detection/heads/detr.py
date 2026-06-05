@@ -95,8 +95,11 @@ class DetrHead(DetectionHead):
         self.input_proj = nn.Conv2d(in_channels[-1], hidden_dim, kernel_size=1)
         self.pos_enc = PositionEmbeddingSine(hidden_dim // 2)
         self.query_embed = nn.Embedding(num_queries, hidden_dim)
-        dec_layer = nn.TransformerDecoderLayer(hidden_dim, nheads, batch_first=True)
-        self.decoder = nn.TransformerDecoder(dec_layer, dec_layers)
+        # decoder layers held individually so we can read every layer's output for
+        # auxiliary (deep-supervision) losses, not just the last.
+        self.layers = nn.ModuleList(
+            nn.TransformerDecoderLayer(hidden_dim, nheads, batch_first=True) for _ in range(dec_layers)
+        )
         self.class_head = nn.Linear(hidden_dim, num_classes + 1)  # +1 = no-object
         self.bbox_head = _MLP(hidden_dim, hidden_dim, 4, 3)
 
@@ -110,17 +113,30 @@ class DetrHead(DetectionHead):
         self.register_buffer("empty_weight", empty_weight)
 
     # ----------------------------------------------------------------- forward
+    def _heads(self, hs: torch.Tensor) -> dict:
+        return {
+            "pred_logits": self.class_head(hs),          # [B, Q, num_classes+1]
+            "pred_boxes": self.bbox_head(hs).sigmoid(),  # [B, Q, 4] cxcywh in [0,1]
+        }
+
     def forward(self, features: list[torch.Tensor]) -> dict:
         src = self.input_proj(features[-1])              # [B, hid, H, W]
         pos = self.pos_enc(src)
         b = src.shape[0]
         memory = (src + pos).flatten(2).transpose(1, 2)  # [B, H*W, hid]
-        tgt = self.query_embed.weight.unsqueeze(0).expand(b, -1, -1)  # [B, Q, hid]
-        hs = self.decoder(tgt, memory)                   # [B, Q, hid]
-        return {
-            "pred_logits": self.class_head(hs),          # [B, Q, num_classes+1]
-            "pred_boxes": self.bbox_head(hs).sigmoid(),  # [B, Q, 4] cxcywh in [0,1]
-        }
+        hs = self.query_embed.weight.unsqueeze(0).expand(b, -1, -1)  # [B, Q, hid]
+
+        # run decoder layers manually, keeping each layer's output
+        per_layer = []
+        for layer in self.layers:
+            hs = layer(hs, memory)
+            per_layer.append(hs)
+
+        out = self._heads(per_layer[-1])
+        # deep supervision: predictions from earlier layers, used only for the loss
+        if self.training and len(per_layer) > 1:
+            out["aux_outputs"] = [self._heads(h) for h in per_layer[:-1]]
+        return out
 
     # ------------------------------------------------------------- target prep
     def _normalized_targets(self, targets: list[dict]) -> list[dict]:
@@ -164,8 +180,22 @@ class DetrHead(DetectionHead):
 
     # ----------------------------------------------------------------- loss
     def loss(self, outputs: dict, targets: list[dict]) -> dict[str, torch.Tensor]:
-        device = outputs["pred_logits"].device
+        """Set loss summed over the final layer + all auxiliary decoder layers.
+
+        Each layer is matched to the ground truth independently (standard DETR
+        deep supervision). Returns summed losses so the engine optimizes them all.
+        """
         targets = self._normalized_targets(targets)
+        layer_outputs = [outputs] + outputs.get("aux_outputs", [])
+        totals = {"loss_ce": 0.0, "loss_bbox": 0.0, "loss_giou": 0.0}
+        for layer_out in layer_outputs:
+            for k, v in self._set_loss(layer_out, targets).items():
+                totals[k] = totals[k] + v
+        return totals
+
+    def _set_loss(self, outputs: dict, targets: list[dict]) -> dict[str, torch.Tensor]:
+        """One layer's matched classification + box loss (targets pre-normalized)."""
+        device = outputs["pred_logits"].device
         indices = [(i.to(device), j.to(device)) for i, j in self._match(outputs, targets)]
 
         num_boxes = max(sum(len(t["labels"]) for t in targets), 1)

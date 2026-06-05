@@ -26,6 +26,8 @@ from dinotasks.config import ExperimentConfig
 from dinotasks.data import CocoDetectionDataset, DetectionTransform, detection_collate
 from dinotasks.detection.model import Detector
 from dinotasks.engine import train_one_epoch
+from dinotasks.detection.coco_eval import evaluate_coco
+from dinotasks.detection.visualize import draw_predictions
 
 
 def main():
@@ -51,6 +53,13 @@ def main():
         collate_fn=detection_collate,
     )
 
+    # optional val set for periodic mAP + annotated images
+    val_set = val_loader = None
+    if cfg.train.eval_every and cfg.data.val_ann:
+        val_set = CocoDetectionDataset(cfg.data.val_images, cfg.data.val_ann, transform)
+        val_loader = DataLoader(val_set, batch_size=cfg.train.batch_size, shuffle=False,
+                                num_workers=cfg.train.num_workers, collate_fn=detection_collate)
+
     model = Detector.build(cfg).to(device)
     n_train = sum(p.numel() for p in model.parameters() if p.requires_grad)
     n_total = sum(p.numel() for p in model.parameters())
@@ -62,14 +71,32 @@ def main():
         weight_decay=cfg.train.weight_decay,
     )
     scaler = torch.cuda.amp.GradScaler() if (cfg.train.amp and device.type == "cuda") else None
+    # drop LR 10x near the end (DETR-style step schedule) for a stable final descent
+    scheduler = torch.optim.lr_scheduler.StepLR(
+        optimizer, step_size=max(1, int(cfg.train.epochs * 0.8)), gamma=0.1
+    )
 
     os.makedirs(cfg.train.output_dir, exist_ok=True)
     for epoch in range(cfg.train.epochs):
-        print(f"epoch {epoch}")
         stats = train_one_epoch(model, loader, optimizer, device, scaler)
-        print(f"  epoch {epoch} done: {stats}")
-        ckpt = os.path.join(cfg.train.output_dir, f"head_epoch{epoch}.pth")
-        torch.save({"head": model.head.state_dict(), "cfg": cfg.to_dict()}, ckpt)
+        scheduler.step()
+        print(f"epoch {epoch} done (lr={scheduler.get_last_lr()[0]:.2e}): {stats}")
+        # overwrite a rolling 'last' checkpoint each epoch; periodic snapshots too
+        torch.save({"head": model.head.state_dict(), "cfg": cfg.to_dict()},
+                   os.path.join(cfg.train.output_dir, "head_last.pth"))
+        if (epoch + 1) % 100 == 0 or epoch + 1 == cfg.train.epochs:
+            torch.save({"head": model.head.state_dict(), "cfg": cfg.to_dict()},
+                       os.path.join(cfg.train.output_dir, f"head_epoch{epoch}.pth"))
+
+        # periodic val mAP + annotated images
+        if val_loader is not None and ((epoch + 1) % cfg.train.eval_every == 0 or epoch + 1 == cfg.train.epochs):
+            metrics = evaluate_coco(model, val_loader, val_set, device)
+            print(f"EVAL epoch {epoch}: mAP={metrics['mAP']:.4f} mAP50={metrics['mAP_50']:.4f} "
+                  f"mAP75={metrics['mAP_75']:.4f}")
+            viz_dir = os.path.join(cfg.train.output_dir, f"viz_epoch{epoch}")
+            draw_predictions(model, val_set, device, viz_dir, score_thresh=0.3)
+            print(f"VIZ epoch {epoch}: wrote annotated images to {viz_dir}")
+            model.train()  # eval switched model to eval(); resume training
 
 
 if __name__ == "__main__":

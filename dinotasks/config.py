@@ -50,6 +50,7 @@ class TrainConfig:
     amp: bool = True
     output_dir: str = "runs/exp"
     seed: int = 0
+    eval_every: int = 0       # run val mAP + save annotated images every N epochs (0=off)
 
 
 @dataclass
