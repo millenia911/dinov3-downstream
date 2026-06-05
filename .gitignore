@@ -1,2 +1,4 @@
 *jpg
 *png
+weights/
+__pycache__/

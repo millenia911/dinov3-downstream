@@ -38,10 +38,21 @@ PATCH = model.config.patch_size                  # 16
 N_SKIP = 1 + model.config.num_register_tokens    # drop 1 CLS + register tokens
 
 
+def resize_keep_ratio(image, max_size, patch_size):
+    """Resize image so the largest side equals max_size, preserving aspect ratio.
+    Both dimensions are rounded to the nearest multiple of patch_size."""
+    w, h = image.size
+    scale = max_size / max(w, h)
+    new_w = round(w * scale / patch_size) * patch_size
+    new_h = round(h * scale / patch_size) * patch_size
+    return image.resize((new_w, new_h))
+
+
 @torch.inference_mode()
 def extract_features(image_path):
     """Return (feats[gh,gw,D], pil_image)."""
-    image = Image.open(image_path).convert("RGB").resize((IMG_SIZE, IMG_SIZE))
+    image = Image.open(image_path).convert("RGB")
+    image = resize_keep_ratio(image, IMG_SIZE, PATCH)
     inputs = processor(images=image, return_tensors="pt", do_resize=False).to(DEVICE)
     last = model(**inputs).last_hidden_state[0]   # [seq, D]
     H, W = inputs.pixel_values.shape[-2:]
@@ -62,8 +73,9 @@ class CosineExplorer:
         self.gh, self.gw = feats.shape[:2]
         self.fn = F.normalize(feats, dim=-1)      # precompute normalized features once
 
-        self.fig, self.ax = plt.subplots(figsize=(7, 7))
-        extent = [0, IMG_SIZE, IMG_SIZE, 0]       # shared pixel coordinate frame
+        self.fig, self.ax = plt.subplots(figsize=(8, 6))
+        w, h = self.image.size
+        extent = [0, w, h, 0]       # shared pixel coordinate frame
         self.ax.imshow(self.image, extent=extent)
         self.heat = self.ax.imshow(
             np.zeros((self.gh, self.gw)), extent=extent,
@@ -79,8 +91,9 @@ class CosineExplorer:
         if event.inaxes != self.ax or event.xdata is None:
             return
         x, y = event.xdata, event.ydata
-        j = min(int(x / IMG_SIZE * self.gw), self.gw - 1)
-        i = min(int(y / IMG_SIZE * self.gh), self.gh - 1)
+        w, h = self.image.size
+        j = min(int(x / w * self.gw), self.gw - 1)
+        i = min(int(y / h * self.gh), self.gh - 1)
 
         sim = self.fn @ self.fn[i, j]             # [gh, gw] cosine similarity
         if CLAMP_NEGATIVE:
