@@ -30,6 +30,24 @@ from dinotasks.detection.coco_eval import evaluate_coco
 from dinotasks.detection.visualize import draw_predictions
 
 
+def build_scheduler(optimizer, tcfg):
+    """LR scheduler from config: step | multistep | cosine | plateau."""
+    sched = tcfg.lr_schedule
+    if sched == "cosine":
+        return torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer, T_max=tcfg.epochs, eta_min=tcfg.lr * 0.01)
+    if sched == "multistep":
+        milestones = [max(1, int(tcfg.epochs * f)) for f in tcfg.lr_milestones]
+        return torch.optim.lr_scheduler.MultiStepLR(optimizer, milestones=milestones, gamma=tcfg.plateau_factor)
+    if sched == "plateau":
+        return torch.optim.lr_scheduler.ReduceLROnPlateau(
+            optimizer, mode="min", factor=tcfg.plateau_factor,
+            patience=tcfg.plateau_patience, threshold=1e-3, min_lr=1e-5)
+    # default: single 10x step drop
+    return torch.optim.lr_scheduler.StepLR(
+        optimizer, step_size=max(1, int(tcfg.epochs * tcfg.lr_drop_frac)), gamma=0.1)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("config", help="path to experiment YAML")
@@ -72,16 +90,18 @@ def main():
         weight_decay=cfg.train.weight_decay,
     )
     scaler = torch.cuda.amp.GradScaler() if (cfg.train.amp and device.type == "cuda") else None
-    # drop LR 10x near the end (DETR-style step schedule) for a stable final descent
-    scheduler = torch.optim.lr_scheduler.StepLR(
-        optimizer, step_size=max(1, int(cfg.train.epochs * cfg.train.lr_drop_frac)), gamma=0.1
-    )
+    scheduler = build_scheduler(optimizer, cfg.train)
 
     os.makedirs(cfg.train.output_dir, exist_ok=True)
     for epoch in range(cfg.train.epochs):
         stats = train_one_epoch(model, loader, optimizer, device, scaler, grad_clip=cfg.train.grad_clip)
-        scheduler.step()
-        print(f"epoch {epoch} done (lr={scheduler.get_last_lr()[0]:.2e}): {stats}")
+        # plateau scheduler steps on the monitored loss; the rest step on epoch count
+        if cfg.train.lr_schedule == "plateau":
+            scheduler.step(sum(stats.values()))
+        else:
+            scheduler.step()
+        lr_now = optimizer.param_groups[0]["lr"]
+        print(f"epoch {epoch} done (lr={lr_now:.2e}): {stats}")
         # overwrite a rolling 'last' checkpoint each epoch; periodic snapshots too
         torch.save({"head": model.head.state_dict(), "cfg": cfg.to_dict()},
                    os.path.join(cfg.train.output_dir, "head_last.pth"))

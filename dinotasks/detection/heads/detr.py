@@ -236,12 +236,15 @@ class DetrHead(DetectionHead):
     ) -> list[dict]:
         prob = outputs["pred_logits"].softmax(-1)[..., :-1]   # drop no-object
         scores, labels = prob.max(-1)                          # [B, Q]
-        boxes = box_cxcywh_to_xyxy(outputs["pred_boxes"])      # normalized [0,1]
+        boxes = box_cxcywh_to_xyxy(outputs["pred_boxes"])      # normalized [0,1] of SxS letterbox
 
         results = []
         for b, (h, w) in enumerate(image_sizes):
-            scale = torch.tensor([w, h, w, h], device=boxes.device, dtype=boxes.dtype)
-            bx = (boxes[b] * scale)
+            # letterbox inverse: boxes are normalized over the SxS canvas whose
+            # content was scaled by ratio = size/max(h,w); undo with max(h,w).
+            bx = boxes[b] * max(h, w)
+            bx[:, 0::2] = bx[:, 0::2].clamp(0, w)             # clip to image bounds
+            bx[:, 1::2] = bx[:, 1::2].clamp(0, h)
             keep = scores[b] > score_thresh
             results.append({"boxes": bx[keep], "scores": scores[b][keep], "labels": labels[b][keep]})
         return results

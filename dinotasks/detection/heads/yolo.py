@@ -179,8 +179,11 @@ class YoloHead(DetectionHead):
         results = []
         for b, (h, w) in enumerate(image_sizes):
             sc = scores_all[b]                                   # [N, nc]
-            scale = torch.tensor([w, h, w, h], device=boxes.device, dtype=boxes.dtype) / self.image_size
-            bx = boxes[b] * scale                                # -> original frame
+            # letterbox inverse: content was scaled by ratio = image_size/max(h,w),
+            # padded bottom/right, so undo with a single uniform factor.
+            bx = boxes[b] * (max(h, w) / self.image_size)        # -> original frame
+            bx[:, 0::2] = bx[:, 0::2].clamp(0, w)
+            bx[:, 1::2] = bx[:, 1::2].clamp(0, h)
             n, nc = sc.shape
             box_rep = bx[:, None, :].expand(n, nc, 4).reshape(-1, 4)
             cls_rep = torch.arange(nc, device=bx.device)[None].expand(n, nc).reshape(-1)

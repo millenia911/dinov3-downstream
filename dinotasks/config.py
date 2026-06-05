@@ -52,7 +52,12 @@ class TrainConfig:
     seed: int = 0
     eval_every: int = 0       # run val mAP + save annotated images every N epochs (0=off)
     grad_clip: float = 0.1    # max grad norm (DETR uses 0.1; YOLO tolerates higher / 0=off)
-    lr_drop_frac: float = 0.8  # fraction of epochs at which to drop LR 10x (StepLR)
+    # LR schedule: "step" | "multistep" | "cosine" | "plateau"
+    lr_schedule: str = "step"
+    lr_drop_frac: float = 0.8                 # step: fraction of epochs to drop LR 10x
+    lr_milestones: list[float] = field(default_factory=lambda: [0.6, 0.8, 0.9])  # multistep fractions
+    plateau_patience: int = 15                # plateau: epochs with no improvement before dropping
+    plateau_factor: float = 0.5               # plateau/multistep-ish drop factor
 
 
 @dataclass
