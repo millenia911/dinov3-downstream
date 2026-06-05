@@ -35,6 +35,9 @@ Keep them swappable: anything head-specific lives behind
 - `dinotasks/detection/heads/yolo.py` — still a **scaffold** (`loss`/`postprocess`
   raise `NotImplementedError`).
 - `dinotasks/detection/box_ops.py` — cxcywh/xyxy conversions + GIoU.
+- `dinotasks/detection/export.py` + `scripts/export_onnx.py` — export backbone +
+  DETR head + box decode to one ONNX file. `scripts/infer_onnx.py` runs it with
+  only onnxruntime/numpy/pillow.
 - `dinotasks/data/` — COCO dataset + transforms (ImageNet normalization).
 - `dinotasks/engine/trainer.py` — head-agnostic train loop.
 - `scripts/train_det.py` — entry point (`python scripts/train_det.py <config>`).
@@ -68,6 +71,24 @@ added to `sys.path` in `dinov3_backbone.py`.
   so loading copies the checkpoint into `~/.cache/torch/hub/checkpoints/`. Harmless.
 - Backbone features must use **ImageNet normalization** (LVD-1689M weights); see
   `data/transforms.py`. Satellite (SAT-493M) weights need different stats.
+
+## ONNX export
+
+`scripts/export_onnx.py` bakes the frozen backbone + DETR head + box decoding
+into one `.onnx`: input `images[B,3,S,S]` (ImageNet-normalized) -> `boxes` (xyxy
+pixels in the SxS frame), `scores`, `labels`. Gotchas, all handled in code:
+
+- **`dynamo=True` is mandatory** — the head's `nn.MultiheadAttention` only exports
+  through the dynamo path (legacy TorchScript exporter can't do
+  `aten::_native_multi_head_attention`).
+- **Batch and input H/W are fixed** in the graph (RoPE depends on H/W). Re-export
+  to change resolution/batch. (We don't need dynamic batch.)
+- **>2GB models use external data**: H+ exports as a ~2MB `.onnx` + ~3.4GB
+  `.onnx.data` sidecar. onnxruntime/`onnx.checker` load it via the file path;
+  never `onnx.load()` then `check_model(proto)` (re-serialization busts the 2GB
+  protobuf limit) — pass the path.
+- Verified: H+ exports, loads in onnxruntime, runs; small-model torch-vs-ort
+  parity is exact (boxes ~3e-5, labels 100%).
 
 ## Environment
 

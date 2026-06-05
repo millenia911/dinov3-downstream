@@ -7,11 +7,12 @@ name = "dinotasks"
 version = "0.0.1"
 description = "Downstream task heads (object detection first) on a frozen DINOv3 backbone."
 requires-python = ">=3.10"
-dependencies = ["torch", "torchvision", "numpy", "pillow", "pyyaml"]
+dependencies = ["torch", "torchvision", "numpy", "pillow", "pyyaml", "scipy"]
 
 [project.optional-dependencies]
 explore = ["matplotlib", "scikit-learn", "transformers"]
 eval = ["pycocotools"]
+onnx = ["onnx", "onnxruntime"]
 
 [tool.setuptools.packages.find]
 include = ["dinotasks*"]

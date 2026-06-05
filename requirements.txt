@@ -16,3 +16,7 @@ transformers
 
 # Detection mAP evaluation (COCO metrics) -- needed once eval is implemented
 pycocotools
+
+# ONNX export (scripts/export_onnx.py)
+onnx
+onnxruntime

@@ -68,6 +68,25 @@ python scripts/train_det.py configs/detection/detr_frozen.yaml
 python scripts/train_det.py configs/detection/yolo_frozen.yaml
 ```
 
+## Export to ONNX
+
+Bake the frozen backbone + DETR head + box decoding into **one** `.onnx` so it
+loads with just onnxruntime (no torch):
+
+```bash
+python scripts/export_onnx.py configs/detection/detr_frozen.yaml \
+    --head-weights runs/detr_frozen/head_epoch49.pth \
+    --output runs/detr_frozen/detector.onnx
+# then run it on an image (onnxruntime + numpy + pillow only):
+python scripts/infer_onnx.py runs/detr_frozen/detector.onnx img.jpg --image-size 1024 --score-thresh 0.3
+```
+
+The graph takes `images[1,3,S,S]` (ImageNet-normalized) and returns `boxes`
+(xyxy pixels in the SxS frame), `scores`, `labels`. Batch and resolution `S` are
+fixed in the file (re-export to change them). For the H+ backbone the weights
+exceed ONNX's 2GB protobuf limit, so the export is a small `.onnx` plus an
+`.onnx.data` sidecar — keep them together; onnxruntime loads them via the path.
+
 ## Exploration scripts
 
 Standalone DINOv3 feature visualizers (not part of the package):
