@@ -51,6 +51,8 @@ class TrainConfig:
     output_dir: str = "runs/exp"
     seed: int = 0
     eval_every: int = 0       # run val mAP + save annotated images every N epochs (0=off)
+    grad_clip: float = 0.1    # max grad norm (DETR uses 0.1; YOLO tolerates higher / 0=off)
+    lr_drop_frac: float = 0.8  # fraction of epochs at which to drop LR 10x (StepLR)
 
 
 @dataclass

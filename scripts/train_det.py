@@ -73,12 +73,12 @@ def main():
     scaler = torch.cuda.amp.GradScaler() if (cfg.train.amp and device.type == "cuda") else None
     # drop LR 10x near the end (DETR-style step schedule) for a stable final descent
     scheduler = torch.optim.lr_scheduler.StepLR(
-        optimizer, step_size=max(1, int(cfg.train.epochs * 0.8)), gamma=0.1
+        optimizer, step_size=max(1, int(cfg.train.epochs * cfg.train.lr_drop_frac)), gamma=0.1
     )
 
     os.makedirs(cfg.train.output_dir, exist_ok=True)
     for epoch in range(cfg.train.epochs):
-        stats = train_one_epoch(model, loader, optimizer, device, scaler)
+        stats = train_one_epoch(model, loader, optimizer, device, scaler, grad_clip=cfg.train.grad_clip)
         scheduler.step()
         print(f"epoch {epoch} done (lr={scheduler.get_last_lr()[0]:.2e}): {stats}")
         # overwrite a rolling 'last' checkpoint each epoch; periodic snapshots too
