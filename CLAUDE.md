@@ -38,6 +38,11 @@ Keep them swappable: anything head-specific lives behind
 - `dinotasks/detection/export.py` + `scripts/export_onnx.py` — export backbone +
   DETR head + box decode to one ONNX file. `scripts/infer_onnx.py` runs it with
   only onnxruntime/numpy/pillow.
+- `dinotasks/detection/coco_eval.py` + `scripts/eval_det.py` — COCO mAP eval via
+  pycocotools. Heads output full-frame-normalized boxes, so `postprocess` is
+  called with each image's ORIGINAL (H,W) to get boxes in original-image pixels
+  (our square resize is a pure stretch -> normalized coords are preserved).
+  Validated: oracle (GT as preds) -> mAP 1.0; overfit head -> mAP rises 0 -> 0.72.
 - `dinotasks/data/` — COCO dataset + transforms (ImageNet normalization).
 - `dinotasks/engine/trainer.py` — head-agnostic train loop.
 - `scripts/train_det.py` — entry point (`python scripts/train_det.py <config>`).
@@ -107,13 +112,14 @@ python explore/cosine_pth.py tmp/<image>.jpg
 ## Status / next steps
 
 DETR head is implemented and trains end-to-end (loss drops, backbone stays
-frozen). Not yet trained on real data. Remaining:
+frozen); ONNX export and COCO mAP eval both work. Not yet trained on real data.
+Remaining:
 
 1. Train DETR on the real custom dataset (needs the data + a GPU).
-2. Add COCO mAP evaluation (`pycocotools`) + an `eval_det.py` script.
-3. Implement `YoloHead.loss` (label assignment e.g. SimOTA + obj/cls/box) and
+2. Implement `YoloHead.loss` (label assignment e.g. SimOTA + obj/cls/box) and
    NMS `postprocess`, plus a simple feature pyramid for it.
-4. Add aux decoder-layer losses to DETR for faster convergence.
+3. Add aux decoder-layer losses to DETR for faster convergence.
+4. Optionally wire `eval_det` into `train_det` to report val mAP per epoch.
 
 ## Conventions
 

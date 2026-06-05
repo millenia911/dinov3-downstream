@@ -68,6 +68,17 @@ python scripts/train_det.py configs/detection/detr_frozen.yaml
 python scripts/train_det.py configs/detection/yolo_frozen.yaml
 ```
 
+## Evaluate (COCO mAP)
+
+```bash
+python scripts/eval_det.py configs/detection/detr_frozen.yaml \
+    --head-weights runs/detr_frozen/head_epoch49.pth
+```
+
+Runs the val set through pycocotools' COCOeval and prints the standard 12-metric
+table (mAP@[.5:.95], mAP@.5, mAP@.75, per-size, AR). Predictions are scored in
+the original image frame, matching the COCO ground truth.
+
 ## Export to ONNX
 
 Bake the frozen backbone + DETR head + box decoding into **one** `.onnx` so it
