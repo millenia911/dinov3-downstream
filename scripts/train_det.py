@@ -39,8 +39,9 @@ def main():
     torch.manual_seed(cfg.train.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    transform = DetectionTransform(size=cfg.data.image_size)
-    train_set = CocoDetectionDataset(cfg.data.train_images, cfg.data.train_ann, transform)
+    train_tf = DetectionTransform(size=cfg.data.image_size, train=True)   # augmented
+    eval_tf = DetectionTransform(size=cfg.data.image_size, train=False)   # deterministic
+    train_set = CocoDetectionDataset(cfg.data.train_images, cfg.data.train_ann, train_tf)
     if cfg.data.num_classes == 0:
         cfg.data.num_classes = train_set.num_classes  # infer from annotations
     print(f"dataset: {len(train_set)} images, {cfg.data.num_classes} classes")
@@ -56,7 +57,7 @@ def main():
     # optional val set for periodic mAP + annotated images
     val_set = val_loader = None
     if cfg.train.eval_every and cfg.data.val_ann:
-        val_set = CocoDetectionDataset(cfg.data.val_images, cfg.data.val_ann, transform)
+        val_set = CocoDetectionDataset(cfg.data.val_images, cfg.data.val_ann, eval_tf)
         val_loader = DataLoader(val_set, batch_size=cfg.train.batch_size, shuffle=False,
                                 num_workers=cfg.train.num_workers, collate_fn=detection_collate)
 
