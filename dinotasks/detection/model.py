@@ -22,11 +22,15 @@ class Detector(nn.Module):
             weights=cfg.backbone.weights,
             out_layers=cfg.backbone.out_layers,
         )
+        # image_size is needed by heads that work in normalized box coords (DETR);
+        # inject it from the data config unless explicitly overridden in head params.
+        params = dict(cfg.head.params)
+        params.setdefault("image_size", cfg.data.image_size)
         head = build_head(
             cfg.head.name,
             in_channels=backbone.out_channels,
             num_classes=cfg.data.num_classes,
-            **cfg.head.params,
+            **params,
         )
         return cls(backbone, head)
 

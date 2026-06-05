@@ -27,8 +27,14 @@ Keep them swappable: anything head-specific lives behind
 
 - `dinotasks/backbone/dinov3_backbone.py` — `FrozenDinoV3Backbone`. Working.
 - `dinotasks/detection/model.py` — `Detector` = backbone + head. Working wiring.
-- `dinotasks/detection/heads/{base,detr,yolo}.py` — interface + **scaffolds**.
-  `forward()` runs; `loss()` / `postprocess()` raise `NotImplementedError`.
+- `dinotasks/detection/heads/base.py` — the `DetectionHead` interface.
+- `dinotasks/detection/heads/detr.py` — **implemented** (Hungarian matcher +
+  CE/L1/GIoU criterion + sine pos-enc + postprocess). Single feature level, no
+  aux losses yet. Validated by `tests/test_detr_head.py` (overfits a synthetic
+  batch on CPU).
+- `dinotasks/detection/heads/yolo.py` — still a **scaffold** (`loss`/`postprocess`
+  raise `NotImplementedError`).
+- `dinotasks/detection/box_ops.py` — cxcywh/xyxy conversions + GIoU.
 - `dinotasks/data/` — COCO dataset + transforms (ImageNet normalization).
 - `dinotasks/engine/trainer.py` — head-agnostic train loop.
 - `scripts/train_det.py` — entry point (`python scripts/train_det.py <config>`).
@@ -79,12 +85,14 @@ python explore/cosine_pth.py tmp/<image>.jpg
 
 ## Status / next steps
 
-1. Implement `DetrHead.loss` (Hungarian matcher + set criterion) and
-   `postprocess` — port from the submodule's reference DETR.
-2. Implement `YoloHead.loss` (label assignment e.g. SimOTA + obj/cls/box) and
-   NMS `postprocess`.
-3. Add a multi-scale pyramid (simple feature pyramid) for the YOLO head.
-4. Add COCO mAP evaluation (`pycocotools`) + an `eval_det.py` script.
+DETR head is implemented and trains end-to-end (loss drops, backbone stays
+frozen). Not yet trained on real data. Remaining:
+
+1. Train DETR on the real custom dataset (needs the data + a GPU).
+2. Add COCO mAP evaluation (`pycocotools`) + an `eval_det.py` script.
+3. Implement `YoloHead.loss` (label assignment e.g. SimOTA + obj/cls/box) and
+   NMS `postprocess`, plus a simple feature pyramid for it.
+4. Add aux decoder-layer losses to DETR for faster convergence.
 
 ## Conventions
 

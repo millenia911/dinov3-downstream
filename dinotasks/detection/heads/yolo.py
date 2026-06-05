@@ -23,11 +23,13 @@ class YoloHead(DetectionHead):
         self,
         in_channels: list[int],
         num_classes: int,
+        image_size: int = 1024,
         hidden_dim: int = 256,
         num_anchors: int = 1,         # 1 == anchor-free (one prediction per cell)
         anchor_free: bool = True,
     ):
         super().__init__(in_channels, num_classes)
+        self.image_size = image_size
         self.num_anchors = num_anchors
         self.anchor_free = anchor_free
         # per-cell outputs: 4 box + 1 objectness + num_classes

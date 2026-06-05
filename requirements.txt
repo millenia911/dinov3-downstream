@@ -5,6 +5,7 @@ torchvision
 numpy
 pillow
 pyyaml
+scipy          # Hungarian matching (DETR head)
 
 # Backbone exploration scripts (explore/)
 matplotlib
