@@ -1,0 +1,94 @@
+# CLAUDE.md
+
+Guidance for working in this repo.
+
+## Goal
+
+Build downstream task heads on **DINOv3 as a strict, frozen backbone**. The
+backbone is *always* DINOv3 — do not introduce other backbones. First task is
+**object detection**; the design must keep room for more tasks later.
+
+For detection we are comparing two head families on the *same* frozen features:
+- **DETR-style** — sparse set prediction (object queries + Hungarian matching).
+- **YOLO-style** — dense grid prediction (per-cell boxes + NMS).
+
+Keep them swappable: anything head-specific lives behind
+`dinotasks.detection.heads.base.DetectionHead`.
+
+## Architecture decisions (locked)
+
+- Backbone is **frozen**: `requires_grad=False` and pinned to `eval()`. Only head
+  params are optimized. (Fine-tuning may come later; don't assume it now.)
+- Data is **custom, COCO-format** (`dinotasks/data/coco_detection.py`).
+- Config is declarative YAML -> dataclasses (`dinotasks/config.py`). A DETR-vs-YOLO
+  experiment differs only in the `head:` block.
+
+## Map
+
+- `dinotasks/backbone/dinov3_backbone.py` — `FrozenDinoV3Backbone`. Working.
+- `dinotasks/detection/model.py` — `Detector` = backbone + head. Working wiring.
+- `dinotasks/detection/heads/{base,detr,yolo}.py` — interface + **scaffolds**.
+  `forward()` runs; `loss()` / `postprocess()` raise `NotImplementedError`.
+- `dinotasks/data/` — COCO dataset + transforms (ImageNet normalization).
+- `dinotasks/engine/trainer.py` — head-agnostic train loop.
+- `scripts/train_det.py` — entry point (`python scripts/train_det.py <config>`).
+- `configs/detection/*.yaml` — `detr_frozen.yaml`, `yolo_frozen.yaml`.
+- `explore/` — standalone feature visualizers (`cosine_pth.py`, `cosine_hf.py`,
+  `pca_hf.py`). Not imported by the package.
+- `dinov3/` — **git submodule** (facebookresearch/dinov3). Treat as upstream;
+  don't edit. It's also a reference: its DETR lives at
+  `dinov3/dinov3/eval/detection/models/detr.py`.
+- `weights/` — Meta `.pth` checkpoints, gitignored. Current:
+  `dinov3_vith16plus_pretrain_lvd1689m-7c1da9a5.pth` (ViT-H+/16, embed_dim 1280).
+
+## How the backbone loads (important)
+
+We import `dinov3.hub.backbones` directly and call e.g. `dinov3_vith16plus(weights=path)`
+— **not** `torch.hub.load`. `torch.hub.load` executes the submodule's `hubconf.py`,
+which eagerly imports segmentor/detector heads and pulls in heavy deps
+(`torchmetrics`, ...) we don't need for a bare backbone. The submodule path is
+added to `sys.path` in `dinov3_backbone.py`.
+
+## Gotchas
+
+- `get_intermediate_layers(x, n=[...])` only matches **positive** block indices;
+  negative indices select nothing silently. `FrozenDinoV3Backbone` normalizes
+  negatives against `len(model.blocks)` — keep that if you touch it.
+- DINOv3 is a **plain ViT = single spatial scale**. Every tapped layer has the
+  same `gh×gw`. A real multi-scale pyramid must be built inside the head
+  (ViTDet "simple feature pyramid": strided / transposed convs off one map).
+- `image_size` must be a multiple of `patch_size` (16).
+- The Meta loader routes even local `.pth` paths through `load_state_dict_from_url`,
+  so loading copies the checkpoint into `~/.cache/torch/hub/checkpoints/`. Harmless.
+- Backbone features must use **ImageNet normalization** (LVD-1689M weights); see
+  `data/transforms.py`. Satellite (SAT-493M) weights need different stats.
+
+## Environment
+
+- Conda env `llm`. **torch is CPU-only here** (`torch.cuda.is_available()` is
+  False) — H+/16 is slow on CPU. For real training install a CUDA torch build.
+- Windows; default shell is PowerShell. A Bash tool is available for POSIX.
+
+## Commands
+
+```bash
+pip install -r requirements.txt
+python scripts/train_det.py configs/detection/detr_frozen.yaml
+python explore/cosine_pth.py tmp/<image>.jpg
+```
+
+## Status / next steps
+
+1. Implement `DetrHead.loss` (Hungarian matcher + set criterion) and
+   `postprocess` — port from the submodule's reference DETR.
+2. Implement `YoloHead.loss` (label assignment e.g. SimOTA + obj/cls/box) and
+   NMS `postprocess`.
+3. Add a multi-scale pyramid (simple feature pyramid) for the YOLO head.
+4. Add COCO mAP evaluation (`pycocotools`) + an `eval_det.py` script.
+
+## Conventions
+
+- Boxes are absolute **xyxy** pixel coords in dataset/target space (see
+  `heads/base.py` docstring for the full target/prediction contract).
+- New head architecture = implement `DetectionHead`, register in
+  `detection/heads/__init__.py::build_head`. Don't special-case heads elsewhere.

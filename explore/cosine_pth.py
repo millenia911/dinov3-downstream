@@ -37,9 +37,14 @@ from torchvision.transforms import v2
 
 # ----------------------------- Config ---------------------------------------
 # Folder of the vendored facebookresearch/dinov3 repo (the git submodule).
-REPO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dinov3")
-# Path to the Meta AI .pth checkpoint. Override via argv[2] or this constant.
-WEIGHTS_PATH = "weights/dinov3_vith16plus_pretrain_lvd1689m-7c1da9a5.pth"
+# This script lives in explore/, so the repo root is one level up.
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO_DIR = os.path.join(_REPO_ROOT, "dinov3")
+# Path to the Meta AI .pth checkpoint (resolved against the repo root, so the
+# script works regardless of the current working directory).
+WEIGHTS_PATH = os.path.join(
+    _REPO_ROOT, "weights", "dinov3_vith16plus_pretrain_lvd1689m-7c1da9a5.pth"
+)
 
 IMG_SIZE = 1088           # must be a multiple of the patch size (16)
 CLAMP_NEGATIVE = True     # clamp similarity at 0 for cleaner contrast; False shows anti-correlation

@@ -1,4 +1,19 @@
+# images / scratch
 *jpg
 *png
+*.JPG
+
+# model weights (download separately from Meta AI)
 weights/
+
+# custom datasets (COCO-format) -- keep out of git
+data/
+
+# training outputs / checkpoints
+runs/
+
+# python
 __pycache__/
+*.pyc
+*.egg-info/
+.ipynb_checkpoints/

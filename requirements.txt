@@ -1,0 +1,17 @@
+# Core. Install a CUDA build of torch/torchvision for GPU training:
+#   see https://pytorch.org/get-started/locally/
+torch
+torchvision
+numpy
+pillow
+pyyaml
+
+# Backbone exploration scripts (explore/)
+matplotlib
+scikit-learn
+
+# HF variant of the explorer (explore/cosine_hf.py, explore/pca_hf.py)
+transformers
+
+# Detection mAP evaluation (COCO metrics) -- needed once eval is implemented
+pycocotools

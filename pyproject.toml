@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dinotasks"
+version = "0.0.1"
+description = "Downstream task heads (object detection first) on a frozen DINOv3 backbone."
+requires-python = ">=3.10"
+dependencies = ["torch", "torchvision", "numpy", "pillow", "pyyaml"]
+
+[project.optional-dependencies]
+explore = ["matplotlib", "scikit-learn", "transformers"]
+eval = ["pycocotools"]
+
+[tool.setuptools.packages.find]
+include = ["dinotasks*"]
