@@ -1,0 +1,40 @@
+# Multi-scale YOLO: SimpleFeaturePyramid neck (strides 8/16/32) on frozen DINOv3.
+# Differs from yolo_frozen.yaml only by head.params.fpn_strides, which makes
+# Detector.build insert the neck and the head go multi-level.
+# Point data.* at your dataset (and image weights) before running.
+
+backbone:
+  arch: vith16plus
+  weights: weights/dinov3_vith16plus_pretrain_lvd1689m-7c1da9a5.pth
+  out_layers: [-1]                # neck builds the pyramid off the last block
+
+data:
+  train_images: data/custom/train
+  train_ann: data/custom/annotations/train.json
+  val_images: data/custom/val
+  val_ann: data/custom/annotations/val.json
+  num_classes: 0                  # 0 = infer from annotations
+  image_size: 1536                # multiple of 16
+
+head:
+  name: yolo
+  params:
+    hidden_dim: 256
+    n_stem_convs: 2
+    center_radius: 1.5
+    fpn_strides: [8, 16, 32]      # <-- enables multi-scale (omit / single entry = single-scale)
+
+train:
+  epochs: 400
+  batch_size: 8
+  lr: 2.0e-3
+  weight_decay: 1.0e-4
+  num_workers: 8
+  amp: true
+  grad_clip: 1.0
+  lr_schedule: plateau
+  plateau_patience: 10
+  plateau_factor: 0.5
+  eval_every: 25
+  output_dir: runs/yolo_fpn
+  seed: 0

@@ -35,6 +35,12 @@ Keep them swappable: anything head-specific lives behind
 - `dinotasks/detection/heads/yolo.py` — still a **scaffold** (`loss`/`postprocess`
   raise `NotImplementedError`).
 - `dinotasks/detection/box_ops.py` — cxcywh/xyxy conversions + GIoU.
+- `dinotasks/detection/neck.py` — `SimpleFeaturePyramid` (ViTDet-style): resamples
+  the single ViT map to strides 8/16/32. Opt-in via `head.params.fpn_strides`;
+  `Detector.build` inserts it. YOLO head is multi-level (FCOS size-range assign).
+- `docs/accuracy-roadmap.md` — results table (best mAP/loss), multi-scale design
+  (refs DINOv3's pyramid), and prioritized accuracy ideas. **Read before next
+  detection session.**
 - `dinotasks/detection/export.py` + `scripts/export_onnx.py` — export backbone +
   DETR head + box decode to one ONNX file. `scripts/infer_onnx.py` runs it with
   only onnxruntime/numpy/pillow.
